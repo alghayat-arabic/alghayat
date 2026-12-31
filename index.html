@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الغيات للغة العربية</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.7 Tahoma,sans-serif;max-width:30rem;margin:auto;padding:1rem}
+h1{text-align:center;background:#0b6b58;color:#fff;border-radius:14px;border-bottom:5px double #c9a227;padding:1rem}
+input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;margin:.3rem 0;border-radius:8px;border:1px solid #888}
+button{background:#0b6b58;color:#fff;border:0}
+#msg{color:#c0392b;font-weight:bold}
+</style>
+</head>
+<body>
+<h1>الغيات للغة العربية</h1>
+<p id="msg"></p>
+<main id="v">جاري التحميل...</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
+import {getAuth,createUserWithEmailAndPassword as signUp,signInWithEmailAndPassword as signIn,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,collection,getDocs,query,where} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+
+const config={apiKey:"AIzaSyCdJ3n32ZDliWyWXvVbEWXp259gkfJhF90",authDomain:"alghayat-46f77.firebaseapp.com",projectId:"alghayat-46f77",appId:"1:290615282562:web:300dcc0e980f06fd2c1d9b"};
+const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app);
+// تطبيق تاني عشان إنشاء حساب ولي الأمر ما يخرجش الطالب
+const auth2=getAuth(initializeApp(config,'parent'));
+const $=id=>document.getElementById(id),v=$('v');
+let busy=false,newPass=null;
+const mail=(t,phone)=>`${t}${phone}@alghayat.app`;
+const pass=()=>String(crypto.getRandomValues(new Uint32Array(1))[0]%90000000+10000000);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const say=t=>$('msg').textContent=t;
+
+function home(){
+  v.innerHTML=`<h2>دخول</h2><select id="role"><option value="s">طالب</option><option value="p">ولي أمر</option><option value="t">مدرس</option></select>
+  <input id="id" placeholder="رقم واتساب الطالب (المدرس يكتب إيميله)"><input id="pw" type="password" placeholder="كلمة السر"><button id="in">دخول</button>
+  <h2>حساب طالب جديد</h2><input id="n" placeholder="اسم الطالب"><input id="ph" inputmode="numeric" placeholder="رقم واتساب الطالب"><input id="pp" inputmode="numeric" placeholder="رقم واتساب ولي الأمر">
+  <select id="g"><option>الأول الثانوي</option><option>الثاني الثانوي</option><option>الثالث الثانوي</option></select><button id="up">سجّل</button>`;
+  $('in').onclick=async()=>{
+    const r=$('role').value,id=$('id').value.trim();
+    try{await signIn(auth,r=='t'?id:mail(r,id),$('pw').value);say('')}catch(e){say('البيانات غلط أو النت فاصل.')}
+  };
+  $('up').onclick=register;
+}
+
+async function register(){
+  const name=$('n').value.trim(),phone=$('ph').value.trim(),parentPhone=$('pp').value.trim(),grade=$('g').value;
+  if(!name||!/^01\d{9}$/.test(phone)||!/^01\d{9}$/.test(parentPhone))return say('اكتب الاسم ورقمين صح من 11 رقم.');
+  busy=true;$('up').disabled=true;
+  const s=pass(),p=pass();
+  try{
+    const me=await signUp(auth,mail('s',phone),s);
+    const par=await signUp(auth2,mail('p',phone),p);
+    await setDoc(doc(db,'students',me.user.uid),{name,phone,parentPhone,grade,parentUid:par.user.uid,approved:false});
+    await signOut(auth2);
+    newPass={s,p};say('');busy=false;show(me.user);
+  }catch(e){
+    busy=false;$('up').disabled=false;
+    say(e.code=='auth/email-already-in-use'?'الرقم ده متسجل قبل كده.':'التسجيل فشل، كلّم المدرس. ('+e.code+')');
+  }
+}
+
+const card=d=>`<p><b>${esc(d.name)}</b><br>${esc(d.grade)}<br>${d.approved?'الحساب متفعّل':'مستني موافقة المدرس'}</p>`;
+
+async function show(user){
+  if(!user)return home();
+  try{
+    if((await getDoc(doc(db,'teachers',user.uid))).exists()){
+      const list=await getDocs(collection(db,'students'));
+      v.innerHTML='<h2>لوحة المدرس</h2>'+(list.docs.map(x=>card(x.data())+`<p>${esc(x.data().phone)}</p>`+(x.data().approved?'':`<button data-id="${x.id}">وافق</button>`)).join('')||'<p>لسه مفيش طلاب.</p>');
+      v.querySelectorAll('[data-id]').forEach(b=>b.onclick=async()=>{await updateDoc(doc(db,'students',b.dataset.id),{approved:true});show(user)});
+    }else if(user.email.startsWith('p')){
+      const list=await getDocs(query(collection(db,'students'),where('parentUid','==',user.uid)));
+      v.innerHTML='<h2>ابنك</h2>'+list.docs.map(x=>card(x.data())).join('');
+    }else{
+      const me=await getDoc(doc(db,'students',user.uid));
+      v.innerHTML=(me.exists()?card(me.data()):'<p>التسجيل ما كملش، كلّم المدرس.</p>')+(newPass?`<p>صوّر الشاشة دلوقتي، مش هتظهر تاني:<br>كلمة سرك: <b>${newPass.s}</b><br>كلمة سر ولي الأمر: <b>${newPass.p}</b></p>`:'');
+    }
+    const out=document.createElement('button');out.textContent='تسجيل خروج';
+    out.onclick=()=>{newPass=null;signOut(auth)};v.append(out);
+  }catch(e){say('حصلت مشكلة في تحميل البيانات. ('+e.code+')')}
+}
+onAuthStateChanged(auth,u=>{if(!busy)show(u)});
+</script>
+</body>
+</html>
