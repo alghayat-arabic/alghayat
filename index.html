@@ -8,8 +8,9 @@
 :root{color-scheme:light dark}
 body{font:16px/1.7 Tahoma,sans-serif;max-width:30rem;margin:auto;padding:1rem}
 h1{text-align:center;background:#0b6b58;color:#fff;border-radius:14px;border-bottom:5px double #c9a227;padding:1rem}
-input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;margin:.3rem 0;border-radius:8px;border:1px solid #888}
+input,select,button,textarea{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;margin:.3rem 0;border-radius:8px;border:1px solid #888}
 button{background:#0b6b58;color:#fff;border:0}
+label{display:block;border:1px solid #888;border-radius:8px;padding:.4rem;margin:.3rem 0}label input{width:auto}a{display:inline-block;margin:.3rem 0}
 #msg{color:#c0392b;font-weight:bold}
 </style>
 </head>
@@ -20,69 +21,141 @@ button{background:#0b6b58;color:#fff;border:0}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
 import {getAuth,createUserWithEmailAndPassword as signUp,signInWithEmailAndPassword as signIn,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,collection,getDocs,query,where} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
-
+import {getFirestore,doc,getDoc,setDoc,collection,getDocs,query,where,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 const config={apiKey:"AIzaSyCdJ3n32ZDliWyWXvVbEWXp259gkfJhF90",authDomain:"alghayat-46f77.firebaseapp.com",projectId:"alghayat-46f77",appId:"1:290615282562:web:300dcc0e980f06fd2c1d9b"};
 const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app);
-// تطبيق تاني عشان إنشاء حساب ولي الأمر ما يخرجش الطالب
-const auth2=getAuth(initializeApp(config,'parent'));
+const auth2=getAuth(initializeApp(config,'second'));
 const $=id=>document.getElementById(id),v=$('v');
-let busy=false,newPass=null;
-const mail=(t,phone)=>`${t}${phone}@alghayat.app`;
+const GRADES=['الأول الثانوي','الثاني الثانوي','الثالث الثانوي'];
+const opts=GRADES.map(g=>`<option>${g}</option>`).join('');
+const mail=(t,p)=>`${t}${p}@alghayat.app`;
 const pass=()=>String(crypto.getRandomValues(new Uint32Array(1))[0]%90000000+10000000);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
-const say=t=>$('msg').textContent=t;
+const say=t=>{$('msg').textContent=t;if(t)scrollTo(0,0)};
+const mix=a=>[...a].sort(()=>Math.random()-.5);
+const ref=(c,id)=>doc(db,c,id);
+const all=async(c,...w)=>(await getDocs(query(collection(db,c),...w))).docs.map(d=>({id:d.id,...d.data()}));
+let exam=null,qs=[];
+
+function button(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){say('حصلت مشكلة: '+(e.code||e.message))}b.disabled=false};v.append(b);return b}
+const add=html=>v.insertAdjacentHTML('beforeend',html);
+const logout=()=>button('تسجيل خروج',()=>signOut(auth));
 
 function home(){
-  v.innerHTML=`<h2>دخول</h2><select id="role"><option value="s">طالب</option><option value="p">ولي أمر</option><option value="t">مدرس</option></select>
-  <input id="id" placeholder="رقم واتساب الطالب (المدرس يكتب إيميله)"><input id="pw" type="password" placeholder="كلمة السر"><button id="in">دخول</button>
-  <h2>حساب طالب جديد</h2><input id="n" placeholder="اسم الطالب"><input id="ph" inputmode="numeric" placeholder="رقم واتساب الطالب"><input id="pp" inputmode="numeric" placeholder="رقم واتساب ولي الأمر">
-  <select id="g"><option>الأول الثانوي</option><option>الثاني الثانوي</option><option>الثالث الثانوي</option></select><button id="up">سجّل</button>`;
-  $('in').onclick=async()=>{
-    const r=$('role').value,id=$('id').value.trim();
-    try{await signIn(auth,r=='t'?id:mail(r,id),$('pw').value);say('')}catch(e){say('البيانات غلط أو النت فاصل.')}
-  };
-  $('up').onclick=register;
+  v.innerHTML=`<h2>دخول</h2><select id="role"><option value="s">طالب</option><option value="p">ولي أمر</option><option value="t">مدرس</option></select><input id="id" placeholder="رقم الطالب (المدرس يكتب إيميله)"><input id="pw" type="password" placeholder="كلمة السر">`;
+  button('دخول',async()=>{const r=$('role').value,id=$('id').value.trim();try{await signIn(auth,r=='t'?id:mail(r,id),$('pw').value);say('')}catch(e){say('البيانات غلط أو النت فاصل.')}});
 }
 
-async function register(){
-  const name=$('n').value.trim(),phone=$('ph').value.trim(),parentPhone=$('pp').value.trim(),grade=$('g').value;
-  if(!name||!/^01\d{9}$/.test(phone)||!/^01\d{9}$/.test(parentPhone))return say('اكتب الاسم ورقمين صح من 11 رقم.');
-  busy=true;$('up').disabled=true;
-  const s=pass(),p=pass();
-  try{
-    const me=await signUp(auth,mail('s',phone),s);
-    const par=await signUp(auth2,mail('p',phone),p);
-    await setDoc(doc(db,'students',me.user.uid),{name,phone,parentPhone,grade,parentUid:par.user.uid,approved:false});
+async function score(sub){
+  const k=(await getDoc(ref('keys',sub.examId))).data().a;
+  return `${k.filter((x,i)=>sub.answers[i]===x).length} من ${k.length}`;
+}
+
+async function teacher(){
+  const [students,exams,subs]=await Promise.all([all('students'),all('exams'),all('submissions')]);
+  v.innerHTML=`<h2>حساب طالب جديد</h2><input id="n" placeholder="اسم الطالب"><input id="ph" inputmode="numeric" placeholder="رقم واتساب الطالب"><input id="pp" inputmode="numeric" placeholder="رقم واتساب ولي الأمر"><select id="g">${opts}</select>`;
+  button('اعمل الحساب',async()=>{
+    const name=$('n').value.trim(),phone=$('ph').value.trim(),parentPhone=$('pp').value.trim(),grade=$('g').value;
+    if(!name||!/^01\d{9}$/.test(phone)||!/^01\d{9}$/.test(parentPhone))return say('اكتب الاسم ورقمين صح من 11 رقم.');
+    const s=pass(),p=pass();
+    const st=(await signUp(auth2,mail('s',phone),s)).user.uid;
+    const par=(await signUp(auth2,mail('p',phone),p)).user.uid;
     await signOut(auth2);
-    newPass={s,p};say('');busy=false;show(me.user);
-  }catch(e){
-    busy=false;$('up').disabled=false;
-    say(e.code=='auth/email-already-in-use'?'الرقم ده متسجل قبل كده.':'التسجيل فشل، كلّم المدرس. ('+e.code+')');
+    const b=writeBatch(db);
+    b.set(ref('students',st),{name,phone,parentPhone,grade,parentUid:par});
+    b.set(ref('parents',par),{child:st});
+    await b.commit();
+    const text=`منصة الغيات للغة العربية\nالطالب: ${name}\nرقم الدخول: ${phone}\nكلمة سر الطالب: ${s}\nكلمة سر ولي الأمر: ${p}\n${location.href}`;
+    say('');$('sent').innerHTML=`<p>تم. ابعت البيانات دلوقتي، مش هتظهر تاني.</p><a target="_blank" href="https://wa.me/2${parentPhone}?text=${encodeURIComponent(text)}">ابعت لولي الأمر على واتساب</a>`;
+  });
+  add('<div id="sent"></div><h2>امتحان جديد</h2><input id="title" placeholder="اسم الامتحان"><select id="eg">'+opts+'</select><input id="min" type="number" placeholder="المدة بالدقايق"><input id="q" placeholder="السؤال"><input id="c" placeholder="الإجابة الصح"><input id="w1" placeholder="اختيار غلط"><input id="w2" placeholder="اختيار غلط"><input id="w3" placeholder="اختيار غلط (اختياري)"><p id="count"></p>');
+  const count=()=>$('count').textContent=`عدد الأسئلة: ${qs.length}`;count();
+  button('أضف السؤال',()=>{
+    const t=$('q').value.trim(),c=$('c').value.trim(),o=[c,...['w1','w2','w3'].map(i=>$(i).value.trim())].filter(Boolean);
+    if(!t||!c||o.length<2||new Set(o).size<o.length)return say('اكتب السؤال والإجابة الصح واختيارات مختلفة.');
+    qs.push({t,o:mix(o),c});['q','c','w1','w2','w3'].forEach(i=>$(i).value='');say('');count();
+  });
+  button('انشر الامتحان',async()=>{
+    const title=$('title').value.trim(),minutes=parseInt($('min').value),grade=$('eg').value;
+    if(!title||!(minutes>0)||!qs.length)return say('اكتب الاسم والمدة وأضف سؤال على الأقل.');
+    const id=ref('exams',doc(collection(db,'exams')).id).id,b=writeBatch(db);
+    b.set(ref('exams',id),{title,grade,minutes});
+    b.set(ref('papers',id),{qs:qs.map(({t,o})=>({t,o}))});
+    b.set(ref('keys',id),{a:qs.map(q=>q.c)});
+    await b.commit();qs=[];say('');await teacher();
+  });
+  add('<h2>النتايج</h2>');
+  for(const x of subs){
+    const s=students.find(s=>s.id==x.uid),e=exams.find(e=>e.id==x.examId);
+    if(s&&e)add(`<p><b>${esc(s.name)}</b>، ${esc(e.title)}: ${await score(x)}، مرات الخروج: ${x.exits}</p>`);
   }
+  add(`<h2>الطلاب (${students.length})</h2>`+students.map(s=>`<p>${esc(s.name)}، ${esc(s.grade)}، ${esc(s.phone)}</p>`).join(''));
+  logout();
 }
 
-const card=d=>`<p><b>${esc(d.name)}</b><br>${esc(d.grade)}<br>${d.approved?'الحساب متفعّل':'مستني موافقة المدرس'}</p>`;
+async function student(user){
+  const me=(await getDoc(ref('students',user.uid))).data();
+  if(!me){v.innerHTML='<p>الحساب ده مش مفعّل، كلّم المدرس.</p>';return logout()}
+  const [exams,subs]=await Promise.all([all('exams',where('grade','==',me.grade)),all('submissions',where('uid','==',user.uid))]);
+  v.innerHTML=`<h2>أهلا ${esc(me.name)}</h2><p>الخروج من الامتحان مرتين بيسلّمه تلقائي.</p>`;
+  for(const e of exams){
+    const sub=subs.find(x=>x.examId==e.id);
+    if(sub)add(`<p><b>${esc(e.title)}</b>: ${await score(sub)}</p>`);
+    else button(`ابدأ: ${e.title} (${e.minutes} دقيقة)`,()=>start(e,user.uid,me));
+  }
+  logout();
+}
+
+async function start(e,uid,me){
+  const id=e.id+'_'+uid,a=ref('attempts',id);
+  let snap=await getDoc(a);
+  if(!snap.exists()){await setDoc(a,{start:serverTimestamp()});snap=await getDoc(a)}
+  const end=snap.data().start.toMillis()+e.minutes*60000;
+  if(Date.now()>end+60000)return say('وقت الامتحان ده خلص، كلّم المدرس.');
+  const paper=(await getDoc(ref('papers',e.id))).data().qs;
+  let saved={answers:paper.map(()=>''),exits:0};
+  try{saved=JSON.parse(localStorage.getItem(id))||saved}catch(x){}
+  exam={id,uid,e,me,...saved};
+  const keep=()=>{try{localStorage.setItem(id,JSON.stringify({answers:exam.answers,exits:exam.exits}))}catch(x){}};
+  v.innerHTML=`<h2>${esc(e.title)}</h2><p id="time"></p>`;
+  paper.forEach((q,i)=>add(`<h3>${esc(q.t)}</h3>`+mix(q.o).map(o=>`<label><input type="radio" name="q${i}" data-i="${i}" value="${esc(o)}" ${exam.answers[i]===o?'checked':''}> ${esc(o)}</label>`).join('')));
+  v.querySelectorAll('[data-i]').forEach(r=>r.onchange=()=>{exam.answers[r.dataset.i]=r.value;keep()});
+  button('سلّم الامتحان',finish);
+  exam.keep=keep;
+  exam.timer=setInterval(()=>{const left=Math.max(0,Math.round((end-Date.now())/1000));$('time').textContent=`الوقت الباقي: ${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`;if(!left)finish().catch(x=>say('التسليم فشل، دوس سلّم.'))},1000);
+}
+
+async function finish(){
+  const x=exam;if(!x||x.sending)return;x.sending=true;clearInterval(x.timer);
+  try{
+    await setDoc(ref('submissions',x.id),{uid:x.uid,parentUid:x.me.parentUid,examId:x.e.id,answers:x.answers,exits:x.exits});
+    exam=null;await show(auth.currentUser);
+  }catch(err){x.sending=false;say('التسليم فشل، اتأكد من النت ودوس سلّم تاني.')}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden||!exam)return;
+  exam.exits++;exam.keep();
+  if(exam.exits>=2)finish();else say('تحذير: لو خرجت تاني الامتحان هيتسلّم.');
+});
+
+async function parent(user){
+  const [kids,exams,subs]=await Promise.all([all('students',where('parentUid','==',user.uid)),all('exams'),all('submissions',where('parentUid','==',user.uid))]);
+  v.innerHTML=kids.map(k=>`<h2>${esc(k.name)}</h2>`).join('')||'<p>مفيش طالب مربوط بالحساب.</p>';
+  for(const x of subs)add(`<p>${esc(exams.find(e=>e.id==x.examId)?.title||'امتحان')}: ${await score(x)}</p>`);
+  logout();
+}
 
 async function show(user){
+  if(exam){clearInterval(exam.timer);exam=null}
+  say('');
   if(!user)return home();
   try{
-    if((await getDoc(doc(db,'teachers',user.uid))).exists()){
-      const list=await getDocs(collection(db,'students'));
-      v.innerHTML='<h2>لوحة المدرس</h2>'+(list.docs.map(x=>card(x.data())+`<p>${esc(x.data().phone)}</p>`+(x.data().approved?'':`<button data-id="${x.id}">وافق</button>`)).join('')||'<p>لسه مفيش طلاب.</p>');
-      v.querySelectorAll('[data-id]').forEach(b=>b.onclick=async()=>{await updateDoc(doc(db,'students',b.dataset.id),{approved:true});show(user)});
-    }else if(user.email.startsWith('p')){
-      const list=await getDocs(query(collection(db,'students'),where('parentUid','==',user.uid)));
-      v.innerHTML='<h2>ابنك</h2>'+list.docs.map(x=>card(x.data())).join('');
-    }else{
-      const me=await getDoc(doc(db,'students',user.uid));
-      v.innerHTML=(me.exists()?card(me.data()):'<p>التسجيل ما كملش، كلّم المدرس.</p>')+(newPass?`<p>صوّر الشاشة دلوقتي، مش هتظهر تاني:<br>كلمة سرك: <b>${newPass.s}</b><br>كلمة سر ولي الأمر: <b>${newPass.p}</b></p>`:'');
-    }
-    const out=document.createElement('button');out.textContent='تسجيل خروج';
-    out.onclick=()=>{newPass=null;signOut(auth)};v.append(out);
-  }catch(e){say('حصلت مشكلة في تحميل البيانات. ('+e.code+')')}
+    if((await getDoc(ref('teachers',user.uid))).exists())await teacher();
+    else if(user.email.startsWith('p'))await parent(user);
+    else await student(user);
+  }catch(e){say('حصلت مشكلة في تحميل البيانات: '+(e.code||e.message))}
 }
-onAuthStateChanged(auth,u=>{if(!busy)show(u)});
+onAuthStateChanged(auth,show);
 </script>
 </body>
 </html>
