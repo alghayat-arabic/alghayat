@@ -4,20 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>الغيات للغة العربية</title>
+<link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@700&family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark}
-body{font:16px/1.7 Tahoma,sans-serif;max-width:30rem;margin:auto;padding:1rem}
-h1{text-align:center;background:#0b6b58;color:#fff;border-radius:14px;border-bottom:5px double #c9a227;padding:1rem}
-input,select,button,textarea{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;margin:.3rem 0;border-radius:8px;border:1px solid #888}
-button{background:#0b6b58;color:#fff;border:0}
-label{display:block;border:1px solid #888;border-radius:8px;padding:.4rem;margin:.3rem 0}label input{width:auto}a{display:inline-block;margin:.3rem 0}
-#msg{color:#c0392b;font-weight:bold}
+:root{color-scheme:light dark;--bg:#eef6f3;--card:#fff;--ink:#10302b;--line:#d3e5df;--g:#0b6b58;--gold:#c9a227}
+@media(prefers-color-scheme:dark){:root{--bg:#081714;--card:#11271f;--ink:#e7f4ef;--line:#24483d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.8 Cairo,Tahoma,sans-serif}
+h1{margin:0;padding:2rem 1rem 3.5rem;text-align:center;font:700 2.3rem/1.6 'Aref Ruqaa',serif;color:#fff;background:linear-gradient(135deg,#063d33,#0f8a70);border-radius:0 0 32px 32px;border-bottom:4px solid var(--gold)}
+main{max-width:32rem;margin:-2rem auto 1rem;background:var(--card);border-radius:22px;padding:1.2rem;box-shadow:0 12px 32px #0002;width:calc(100% - 1.5rem)}
+h2{font-size:1.2rem;border-inline-start:5px solid var(--gold);padding-inline-start:.6rem;margin:1.4rem 0 .6rem}
+input,select,button{font:inherit;width:100%;padding:.75rem 1rem;margin:.35rem 0;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input:focus,select:focus{outline:2px solid var(--g)}
+button{background:linear-gradient(135deg,#0b6b58,#12967a);color:#fff;border:0;font-weight:800;cursor:pointer;box-shadow:0 4px 12px #0b6b5844}
+button:disabled{opacity:.5}
+main>p,.st{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:.6rem 1rem}
+main>p:empty{display:none}
+label{display:block;border:1px solid var(--line);border-radius:14px;padding:.7rem 1rem;margin:.4rem 0}
+label:has(input:checked){border:2px solid var(--g);font-weight:600}
+label input{width:auto}
+a{color:var(--g);font-weight:800}
+svg{max-width:100%;height:auto;display:block;margin:.5rem auto;border-radius:12px}
+.st{margin:.6rem 0;text-align:center}
+#msg{max-width:30rem;margin:.5rem auto;text-align:center;color:#c0392b;font-weight:800;position:relative;z-index:1}
+footer{text-align:center;opacity:.6;font-size:.8rem;padding:1rem}
 </style>
 </head>
 <body>
 <h1>الغيات للغة العربية</h1>
 <p id="msg"></p>
 <main id="v">جاري التحميل...</main>
+<footer>نسخة 3</footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
@@ -106,7 +122,9 @@ async function teacher(){
     const s=students.find(s=>s.id==x.uid),e=exams.find(e=>e.id==x.examId);
     if(s&&e)add(`<p><b>${esc(s.name)}</b>، ${esc(e.title)}: ${await score(x)}، مرات الخروج: ${x.exits}</p>`);
   }
-  add(`<h2>الطلاب (${students.length})</h2>`+students.map(s=>`<p>${esc(s.name)}، ${esc(s.grade)}، ${esc(s.phone)}</p>`).join(''));
+  add(`<h2>الطلاب (${students.length})</h2>`+students.map(s=>`<div class="st"><b>${esc(s.name)}</b><br>${esc(s.grade)}، ${esc(s.phone)}<svg class="bar" data-code="${s.code}"></svg></div>`).join(''));
+  if(window.JsBarcode)v.querySelectorAll('.bar').forEach(b=>JsBarcode(b,b.dataset.code,{format:'CODE128',height:60}));
+  else say('الباركود ما اتحملش، اتأكد من النت وحدّث الصفحة.');
   logout();
 }
 
