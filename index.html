@@ -18,6 +18,7 @@ label{display:block;border:1px solid #888;border-radius:8px;padding:.4rem;margin
 <h1>الغيات للغة العربية</h1>
 <p id="msg"></p>
 <main id="v">جاري التحميل...</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
 import {getAuth,createUserWithEmailAndPassword as signUp,signInWithEmailAndPassword as signIn,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
@@ -36,6 +37,8 @@ const mix=a=>[...a].sort(()=>Math.random()-.5);
 const ref=(c,id)=>doc(db,c,id);
 const all=async(c,...w)=>(await getDocs(query(collection(db,c),...w))).docs.map(d=>({id:d.id,...d.data()}));
 let exam=null,qs=[];
+const when=t=>t.toDate().toLocaleString('ar-EG',{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'});
+const newCode=used=>{let c;do c=pass();while(used.includes(c));return c};
 
 function button(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){say('حصلت مشكلة: '+(e.code||e.message))}b.disabled=false};v.append(b);return b}
 const add=html=>v.insertAdjacentHTML('beforeend',html);
@@ -53,7 +56,20 @@ async function score(sub){
 
 async function teacher(){
   const [students,exams,subs]=await Promise.all([all('students'),all('exams'),all('submissions')]);
-  v.innerHTML=`<h2>حساب طالب جديد</h2><input id="n" placeholder="اسم الطالب"><input id="ph" inputmode="numeric" placeholder="رقم واتساب الطالب"><input id="pp" inputmode="numeric" placeholder="رقم واتساب ولي الأمر"><select id="g">${opts}</select>`;
+  for(const x of students)if(!x.code){x.code=newCode(students.map(y=>y.code));await setDoc(ref('students',x.id),{code:x.code},{merge:true})}
+  v.innerHTML=`<h2>تسجيل الحضور</h2><input id="scan" inputmode="numeric" autocomplete="off" placeholder="امسح باركود الطالب"><p id="seen"></p><h2>حساب طالب جديد</h2><input id="n" placeholder="اسم الطالب"><input id="ph" inputmode="numeric" placeholder="رقم واتساب الطالب"><input id="pp" inputmode="numeric" placeholder="رقم واتساب ولي الأمر"><select id="g">${opts}</select>`;
+  const scan=$('scan');scan.focus();
+  scan.onkeydown=async ev=>{
+    if(ev.key!=='Enter')return;
+    const c=scan.value.trim();scan.value='';
+    const st=students.find(x=>x.code===c);
+    if(!st){$('seen').textContent='الباركود ده مش متسجل.';return}
+    try{
+      const r=ref('attendance',st.id+'_'+new Date().toLocaleDateString('en-CA'));
+      if((await getDoc(r)).exists())$('seen').textContent=st.name+': متسجل حضوره النهارده.';
+      else{await setDoc(r,{uid:st.id,parentUid:st.parentUid,at:serverTimestamp()});$('seen').textContent='تم تسجيل حضور '+st.name}
+    }catch(e){$('seen').textContent='التسجيل فشل، امسح تاني.'}
+  };
   button('اعمل الحساب',async()=>{
     const name=$('n').value.trim(),phone=$('ph').value.trim(),parentPhone=$('pp').value.trim(),grade=$('g').value;
     if(!name||!/^01\d{9}$/.test(phone)||!/^01\d{9}$/.test(parentPhone))return say('اكتب الاسم ورقمين صح من 11 رقم.');
@@ -62,9 +78,10 @@ async function teacher(){
     const par=(await signUp(auth2,mail('p',phone),p)).user.uid;
     await signOut(auth2);
     const b=writeBatch(db);
-    b.set(ref('students',st),{name,phone,parentPhone,grade,parentUid:par});
+    const code=newCode(students.map(x=>x.code));
+    b.set(ref('students',st),{name,phone,parentPhone,grade,parentUid:par,code});
     b.set(ref('parents',par),{child:st});
-    await b.commit();
+    await b.commit();students.push({id:st,name,phone,grade,parentUid:par,code});
     const text=`منصة الغيات للغة العربية\nالطالب: ${name}\nرقم الدخول: ${phone}\nكلمة سر الطالب: ${s}\nكلمة سر ولي الأمر: ${p}\n${location.href}`;
     say('');$('sent').innerHTML=`<p>تم. ابعت البيانات دلوقتي، مش هتظهر تاني.</p><a target="_blank" href="https://wa.me/2${parentPhone}?text=${encodeURIComponent(text)}">ابعت لولي الأمر على واتساب</a>`;
   });
@@ -98,6 +115,9 @@ async function student(user){
   if(!me){v.innerHTML='<p>الحساب ده مش مفعّل، كلّم المدرس.</p>';return logout()}
   const [exams,subs]=await Promise.all([all('exams',where('grade','==',me.grade)),all('submissions',where('uid','==',user.uid))]);
   v.innerHTML=`<h2>أهلا ${esc(me.name)}</h2><p>الخروج من الامتحان مرتين بيسلّمه تلقائي.</p>`;
+  add('<h3>باركود الحضور</h3>');
+  if(me.code&&window.JsBarcode){add('<svg id="bc" style="max-width:100%"></svg>');JsBarcode('#bc',me.code,{format:'CODE128',height:80})}
+  else add(`<p>${me.code?'كود الحضور: '+me.code:'الباركود هيظهر بعد ما المدرس يفتح لوحته.'}</p>`);
   for(const e of exams){
     const sub=subs.find(x=>x.examId==e.id);
     if(sub)add(`<p><b>${esc(e.title)}</b>: ${await score(sub)}</p>`);
@@ -141,6 +161,8 @@ document.addEventListener('visibilitychange',()=>{
 async function parent(user){
   const [kids,exams,subs]=await Promise.all([all('students',where('parentUid','==',user.uid)),all('exams'),all('submissions',where('parentUid','==',user.uid))]);
   v.innerHTML=kids.map(k=>`<h2>${esc(k.name)}</h2>`).join('')||'<p>مفيش طالب مربوط بالحساب.</p>';
+  const days=await all('attendance',where('parentUid','==',user.uid));
+  add('<h3>الحضور</h3>'+(days.sort((a,b)=>b.at.toMillis()-a.at.toMillis()).map(d=>`<p>${when(d.at)}</p>`).join('')||'<p>لسه مفيش حضور متسجل.</p>')+'<h3>الدرجات</h3>');
   for(const x of subs)add(`<p>${esc(exams.find(e=>e.id==x.examId)?.title||'امتحان')}: ${await score(x)}</p>`);
   logout();
 }
