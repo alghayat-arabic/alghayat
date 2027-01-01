@@ -30,19 +30,22 @@ footer{text-align:center;opacity:.6;font-size:.8rem;padding:1rem}
 .hero{position:relative;height:440px;overflow:hidden;border-radius:18px;border-bottom:5px solid var(--gold);background:radial-gradient(circle at 50% 35%,#e9d39a 0 22%,#c9a227 23% 24%,transparent 25%),linear-gradient(160deg,#0f8a70,#063d33)}
 .hero::before{content:"لغتنا هويتنا";position:absolute;inset:.5rem 0 auto;text-align:center;font:700 2rem 'Aref Ruqaa',serif;color:#f3e3b3}
 .hero img{position:absolute;bottom:0;left:50%;transform:translateX(-50%);height:85%;width:auto;-webkit-mask-image:linear-gradient(#000 90%,transparent);mask-image:linear-gradient(#000 90%,transparent)}
+#tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:.3rem}#tabs button{padding:.5rem .1rem;font-size:.85rem}
+button.off{background:var(--bg);color:var(--ink);border:1px solid var(--line);box-shadow:none}
+summary{cursor:pointer;font-weight:800;padding:.6rem 0}
 </style>
 </head>
 <body>
 <h1>الغيات للغة العربية</h1>
 <p id="msg"></p>
 <main id="v">جاري التحميل...</main>
-<footer>نسخة 7</footer>
+<footer>نسخة 8</footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"></script>
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
 import {getAuth,createUserWithEmailAndPassword as signUp,signInWithEmailAndPassword as signIn,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,collection,getDocs,query,where,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+import {getFirestore,doc,getDoc,setDoc,deleteDoc,collection,getDocs,query,where,writeBatch,serverTimestamp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 const config={apiKey:"AIzaSyCdJ3n32ZDliWyWXvVbEWXp259gkfJhF90",authDomain:"alghayat-46f77.firebaseapp.com",projectId:"alghayat-46f77",appId:"1:290615282562:web:300dcc0e980f06fd2c1d9b"};
 const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app);
 const auth2=getAuth(initializeApp(config,'second'));
@@ -61,7 +64,7 @@ async function stopCam(){const c=cam;cam=null;if(c){try{await c.stop();c.clear()
 const when=t=>t.toDate().toLocaleString('ar-EG',{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'});
 const newCode=used=>{let c;do c=pass();while(used.includes(c));return c};
 
-function button(text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){say('حصلت مشكلة: '+(e.code||e.message))}b.disabled=false};v.append(b);return b}
+function button(text,fn,to=v){const b=document.createElement('button');b.textContent=text;b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){say('حصلت مشكلة: '+(e.code||e.message))}b.disabled=false};to.append(b);return b}
 const add=html=>v.insertAdjacentHTML('beforeend',html);
 const logout=()=>button('تسجيل خروج',()=>signOut(auth));
 
@@ -75,78 +78,133 @@ async function score(sub){
   return `${k.filter((x,i)=>sub.answers[i]===x).length} من ${k.length}`;
 }
 
+let tab='الحضور';
+const day=(d=new Date())=>d.toLocaleDateString('en-CA');
+const wa=(p,t,label)=>`<a target="_blank" href="https://wa.me/2${esc(p)}?text=${encodeURIComponent(t)}">${label}</a>`;
+
 async function teacher(){
-  const [students,exams,subs]=await Promise.all([all('students'),all('exams'),all('submissions')]);
-  for(const x of students)if(!x.code){x.code=newCode(students.map(y=>y.code));await setDoc(ref('students',x.id),{code:x.code},{merge:true})}
-  v.innerHTML=`<h2>تسجيل الحضور</h2><input id="scan" inputmode="numeric" autocomplete="off" placeholder="امسح باركود الطالب"><p id="seen"></p><h2>حساب طالب جديد</h2><input id="n" placeholder="اسم الطالب"><input id="ph" inputmode="numeric" placeholder="رقم واتساب الطالب"><input id="pp" inputmode="numeric" placeholder="رقم واتساب ولي الأمر"><select id="g">${opts}</select>`;
-  const scan=$('scan');scan.focus();
-  const mark=async c=>{
-    const st=students.find(x=>x.code===c);
-    if(!st){$('seen').textContent='الباركود ده مش متسجل.';return}
-    try{
-      const r=ref('attendance',st.id+'_'+new Date().toLocaleDateString('en-CA'));
-      if((await getDoc(r)).exists())$('seen').textContent=st.name+': متسجل حضوره النهارده.';
-      else{await setDoc(r,{uid:st.id,parentUid:st.parentUid,at:serverTimestamp()});$('seen').textContent='تم تسجيل حضور '+st.name}
-    }catch(e){$('seen').textContent='التسجيل فشل، امسح تاني.'}
+  await stopCam();
+  const [students,exams,subs,att,fees]=await Promise.all(['students','exams','submissions','attendance','fees'].map(c=>all(c)));
+  const keys={};
+  for(const e of exams)keys[e.id]=(await getDoc(ref('keys',e.id))).data()?.a||[];
+  const right=x=>(keys[x.examId]||[]).filter((k,i)=>x.answers[i]===k).length;
+  const total=x=>(keys[x.examId]||[]).length;
+  const today=day(),month=today.slice(0,7);
+  const came=id=>att.some(a=>a.id===id+'_'+today);
+  const paid=id=>fees.some(f=>f.id===id+'_'+month);
+  const days=id=>att.filter(a=>a.uid===id).length;
+  const grades=id=>subs.filter(x=>x.uid===id).map(x=>`${exams.find(e=>e.id===x.examId)?.title}: ${right(x)} من ${total(x)}`);
+  const report=s=>`تقرير ${s.name} - الغيات للغة العربية\nأيام الحضور: ${days(s.id)}\nمصاريف الشهر: ${paid(s.id)?'مدفوعة':'لم تُدفع'}\n${grades(s.id).join('\n')}`;
+  const box=()=>{const d=document.createElement('div');d.className='st';$('list').append(d);return d};
+
+  v.innerHTML='<h2>لوحة المدرس</h2><div id="tabs"></div><div id="body"></div>';
+  ['الحضور','الطلاب','الامتحانات','النتايج'].forEach(t=>{const b=button(t,()=>{tab=t;return teacher()},$('tabs'));if(t!==tab)b.className='off'});
+  const body=$('body');
+  // قايمة طلاب مع بحث وفلتر
+  const list=draw=>{
+    body.insertAdjacentHTML('beforeend','<input id="find" placeholder="ابحث بالاسم أو الرقم"><select id="fg"><option value="">كل الصفوف</option>'+opts+'</select><div id="list"></div>');
+    const run=()=>{$('list').innerHTML='';const f=$('find').value.trim(),g=$('fg').value;students.filter(s=>(!g||s.grade===g)&&(s.name.includes(f)||s.phone.includes(f))).forEach(draw)};
+    $('find').oninput=$('fg').onchange=run;run();
   };
-  scan.onkeydown=ev=>{if(ev.key!=='Enter')return;const c=scan.value.trim();scan.value='';mark(c)};
-  const camBtn=button('📷 امسح بالكاميرا',async()=>{
-    if(cam){await stopCam();camBtn.textContent='📷 امسح بالكاميرا';return}
-    if(!window.Html5Qrcode)return say('الماسح ما اتحملش، حدّث الصفحة.');
-    let last='',at=0;
-    cam=new Html5Qrcode('reader');
-    try{
-      await cam.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:120}},c=>{
-        if(c===last&&Date.now()-at<4000)return;last=c;at=Date.now();navigator.vibrate?.(150);mark(c)});
-      camBtn.textContent='اقفل الكاميرا';
-    }catch(e){cam=null;say('مقدرتش أفتح الكاميرا، اسمح للموقع يستخدمها من إعدادات المتصفح.')}
-  });
-  add('<div id="reader"></div>');
-  button('اعمل الحساب',async()=>{
-    const name=$('n').value.trim(),phone=$('ph').value.trim(),parentPhone=$('pp').value.trim(),grade=$('g').value;
-    if(!name||!/^01\d{9}$/.test(phone)||!/^01\d{9}$/.test(parentPhone))return say('اكتب الاسم ورقمين صح من 11 رقم.');
-    const s=pass(),p=pass();
-    const st=(await signUp(auth2,mail('s',phone),s)).user.uid;
-    const par=(await signUp(auth2,mail('p',phone),p)).user.uid;
-    await signOut(auth2);
-    const b=writeBatch(db);
-    const code=newCode(students.map(x=>x.code));
-    b.set(ref('students',st),{name,phone,parentPhone,grade,parentUid:par,code});
-    b.set(ref('parents',par),{child:st});
-    await b.commit();students.push({id:st,name,phone,grade,parentUid:par,code});
-    const text=`منصة الغيات للغة العربية\nالطالب: ${name}\nرقم الدخول: ${phone}\nكلمة سر الطالب: ${s}\nكلمة سر ولي الأمر: ${p}\n${location.href}`;
-    say('');$('sent').innerHTML=`<p>تم. ابعت البيانات دلوقتي، مش هتظهر تاني.</p><a target="_blank" href="https://wa.me/2${parentPhone}?text=${encodeURIComponent(text)}">ابعت لولي الأمر على واتساب</a>`;
-  });
-  add('<div id="sent"></div><h2>امتحان جديد</h2><input id="title" placeholder="اسم الامتحان"><select id="eg">'+opts+'</select><input id="min" type="number" placeholder="المدة بالدقايق"><input id="q" placeholder="السؤال"><input id="c" placeholder="الإجابة الصح"><input id="w1" placeholder="اختيار غلط"><input id="w2" placeholder="اختيار غلط"><input id="w3" placeholder="اختيار غلط (اختياري)"><p id="count"></p>');
-  const count=()=>$('count').textContent=`عدد الأسئلة: ${qs.length}`;count();
-  button('أضف السؤال',()=>{
-    const t=$('q').value.trim(),c=$('c').value.trim(),o=[c,...['w1','w2','w3'].map(i=>$(i).value.trim())].filter(Boolean);
-    if(!t||!c||o.length<2||new Set(o).size<o.length)return say('اكتب السؤال والإجابة الصح واختيارات مختلفة.');
-    qs.push({t,o:mix(o),c});['q','c','w1','w2','w3'].forEach(i=>$(i).value='');say('');count();
-  });
-  button('انشر الامتحان',async()=>{
-    const title=$('title').value.trim(),minutes=parseInt($('min').value),grade=$('eg').value;
-    if(!title||!(minutes>0)||!qs.length)return say('اكتب الاسم والمدة وأضف سؤال على الأقل.');
-    const id=ref('exams',doc(collection(db,'exams')).id).id,b=writeBatch(db);
-    b.set(ref('exams',id),{title,grade,minutes});
-    b.set(ref('papers',id),{qs:qs.map(({t,o})=>({t,o}))});
-    b.set(ref('keys',id),{a:qs.map(q=>q.c)});
-    await b.commit();qs=[];say('');await stopCam();await teacher();
-  });
-  add('<h2>النتايج</h2>');
-  for(const x of subs){
-    const s=students.find(s=>s.id==x.uid),e=exams.find(e=>e.id==x.examId);
-    if(s&&e)add(`<p><b>${esc(s.name)}</b>، ${esc(e.title)}: ${await score(x)}، مرات الخروج: ${x.exits}</p>`);
+
+  if(tab==='الحضور'){
+    const active=students.filter(s=>s.active!==false);
+    body.innerHTML=`<p>حضر النهارده <b id="num">${active.filter(s=>came(s.id)).length}</b> من ${active.length}</p><input id="scan" inputmode="numeric" autocomplete="off" placeholder="امسح باركود الطالب"><p id="seen"></p><div id="reader"></div>`;
+    const mark=async c=>{
+      const s=active.find(x=>x.code===c);
+      if(!s)return $('seen').textContent='الباركود ده مش متسجل أو الطالب موقوف.';
+      if(came(s.id))return $('seen').textContent=s.name+': متسجل قبل كده.';
+      try{await setDoc(ref('attendance',s.id+'_'+today),{uid:s.id,parentUid:s.parentUid,at:serverTimestamp()});
+        att.push({id:s.id+'_'+today,uid:s.id});$('seen').textContent='تم تسجيل حضور '+s.name;$('num').textContent=active.filter(x=>came(x.id)).length;
+      }catch(e){$('seen').textContent='التسجيل فشل، امسح تاني.'}
+    };
+    $('scan').onkeydown=ev=>{if(ev.key!=='Enter')return;const c=ev.target.value.trim();ev.target.value='';mark(c)};
+    const cb=button('📷 امسح بالكاميرا',async()=>{
+      if(cam){await stopCam();cb.textContent='📷 امسح بالكاميرا';return}
+      let last='',at=0;cam=new Html5Qrcode('reader');
+      try{await cam.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:120}},c=>{if(c===last&&Date.now()-at<4000)return;last=c;at=Date.now();mark(c)});cb.textContent='اقفل الكاميرا'}
+      catch(e){cam=null;say('اسمح للموقع يستخدم الكاميرا.')}
+    },body);
+    button('اعرض الغياب',async()=>{
+      $('gone').innerHTML=active.filter(s=>!came(s.id)).map(s=>`<p>${esc(s.name)}، ${esc(s.grade)}<br>${wa(s.parentPhone,`ولي أمر ${s.name}: الطالب لم يحضر يوم ${today}`,'بلّغ ولي الأمر')}</p>`).join('')||'<p>مفيش غياب.</p>';
+    },body);
+    body.insertAdjacentHTML('beforeend','<div id="gone"></div>');
   }
-  add(`<h2>الطلاب (${students.length})</h2>`+students.map(s=>`<div class="st"><b>${esc(s.name)}</b><br>${esc(s.grade)}، ${esc(s.phone)}<svg class="bar" data-code="${s.code}"></svg></div>`).join(''));
-  if(window.JsBarcode)v.querySelectorAll('.bar').forEach(b=>JsBarcode(b,b.dataset.code,{format:'CODE128',height:60}));
-  else say('الباركود ما اتحملش، اتأكد من النت وحدّث الصفحة.');
+
+  if(tab==='الطلاب'){
+    body.innerHTML=`<details><summary>➕ طالب جديد</summary><input id="n" placeholder="اسم الطالب"><input id="ph" inputmode="numeric" placeholder="واتساب الطالب"><input id="pp" inputmode="numeric" placeholder="واتساب ولي الأمر"><select id="g">${opts}</select><div id="new"></div></details><p id="sent"></p>`;
+    button('اعمل الحساب',async()=>{
+      const name=$('n').value.trim(),phone=$('ph').value.trim(),parentPhone=$('pp').value.trim(),grade=$('g').value;
+      if(!name||!/^01\d{9}$/.test(phone)||!/^01\d{9}$/.test(parentPhone))return say('اكتب الاسم ورقمين صح من 11 رقم.');
+      const s=pass(),p=pass();
+      const st=(await signUp(auth2,mail('s',phone),s)).user.uid;
+      const par=(await signUp(auth2,mail('p',phone),p)).user.uid;
+      await signOut(auth2);
+      const b=writeBatch(db);
+      b.set(ref('students',st),{name,phone,parentPhone,grade,parentUid:par,code:newCode(students.map(x=>x.code))});
+      b.set(ref('parents',par),{child:st});
+      await b.commit();say('');
+      $('sent').innerHTML='تم. البيانات مش هتظهر تاني: '+wa(parentPhone,`منصة الغيات\nالطالب: ${name}\nرقم الدخول: ${phone}\nكلمة سر الطالب: ${s}\nكلمة سر ولي الأمر: ${p}\n${location.href}`,'ابعت لولي الأمر');
+    },$('new'));
+    list(s=>{
+      const d=box(),stop=s.active===false;
+      d.innerHTML=`<b>${esc(s.name)}</b>${stop?' (موقوف)':''}<br>${esc(s.grade)}، ${esc(s.phone)}<br>حضر ${days(s.id)} يوم<br>${wa(s.parentPhone,report(s),'ابعت التقرير')}<svg></svg>`;
+      if(s.code&&window.JsBarcode)JsBarcode(d.querySelector('svg'),s.code,{format:'CODE128',height:50});
+      button(paid(s.id)?'✅ دفع الشهر (إلغاء)':'سجّل دفع الشهر',async()=>{const r=ref('fees',s.id+'_'+month);if(paid(s.id)){if(!confirm('تلغي الدفع؟'))return;await deleteDoc(r)}else await setDoc(r,{uid:s.id,parentUid:s.parentUid,month});await teacher()},d);
+      button('تعديل',async()=>{
+        const name=prompt('الاسم',s.name),parentPhone=name&&prompt('واتساب ولي الأمر',s.parentPhone),g=parentPhone&&prompt('الصف: 1 أو 2 أو 3',GRADES.indexOf(s.grade)+1);
+        if(!g)return;
+        await setDoc(ref('students',s.id),{name:name.trim(),parentPhone:parentPhone.trim(),grade:GRADES[g-1]||s.grade},{merge:true});await teacher();
+      },d);
+      button(stop?'تفعيل':'إيقاف',async()=>{await setDoc(ref('students',s.id),{active:stop},{merge:true});await teacher()},d);
+      button('حذف',async()=>{if(!confirm('حذف '+s.name+' نهائيًا؟'))return;await deleteDoc(ref('students',s.id));await deleteDoc(ref('parents',s.parentUid));await teacher()},d).className='off';
+    });
+  }
+
+  if(tab==='الامتحانات'){
+    body.innerHTML=`<details ${qs.length?'open':''}><summary>➕ امتحان جديد</summary><input id="title" placeholder="اسم الامتحان"><select id="eg">${opts}</select><input id="min" type="number" placeholder="المدة بالدقايق"><input id="q" placeholder="السؤال"><input id="c" placeholder="الإجابة الصح"><input id="w1" placeholder="اختيار غلط"><input id="w2" placeholder="اختيار غلط"><input id="w3" placeholder="اختيار غلط (اختياري)"><p id="count">عدد الأسئلة: ${qs.length}</p><div id="new"></div></details><div id="list"></div>`;
+    button('أضف السؤال',async()=>{
+      const t=$('q').value.trim(),c=$('c').value.trim(),o=[c,...['w1','w2','w3'].map(i=>$(i).value.trim())].filter(Boolean);
+      if(!t||!c||o.length<2||new Set(o).size<o.length)return say('اكتب السؤال والإجابة الصح واختيارات مختلفة.');
+      qs.push({t,o:mix(o),c});['q','c','w1','w2','w3'].forEach(i=>$(i).value='');say('');$('count').textContent='عدد الأسئلة: '+qs.length;
+    },$('new'));
+    button('انشر الامتحان',async()=>{
+      const title=$('title').value.trim(),minutes=parseInt($('min').value),grade=$('eg').value;
+      if(!title||!(minutes>0)||!qs.length)return say('اكتب الاسم والمدة وأضف سؤال.');
+      const id=doc(collection(db,'exams')).id,b=writeBatch(db);
+      b.set(ref('exams',id),{title,grade,minutes});
+      b.set(ref('papers',id),{qs:qs.map(({t,o})=>({t,o}))});
+      b.set(ref('keys',id),{a:qs.map(q=>q.c)});
+      await b.commit();qs=[];say('');await teacher();
+    },$('new'));
+    for(const e of exams){
+      const d=box(),left=students.filter(s=>s.grade===e.grade&&s.active!==false&&!subs.some(x=>x.uid===s.id&&x.examId===e.id));
+      d.innerHTML=`<b>${esc(e.title)}</b>${e.closed?' (مقفول)':''}<br>${esc(e.grade)}<details><summary>لسه ما امتحنوش: ${left.length}</summary>${left.map(s=>esc(s.name)).join('<br>')}</details>`;
+      button(e.closed?'افتح الامتحان':'اقفل الامتحان',async()=>{await setDoc(ref('exams',e.id),{closed:!e.closed},{merge:true});await teacher()},d);
+      button('حذف بنتايجه',async()=>{if(!confirm('حذف الامتحان ونتايجه؟'))return;for(const x of subs.filter(x=>x.examId===e.id))await deleteDoc(ref('submissions',x.id));for(const c of ['exams','papers','keys'])await deleteDoc(ref(c,e.id));await teacher()},d).className='off';
+    }
+  }
+
+  if(tab==='النتايج'){
+    body.innerHTML='';
+    for(const g of GRADES){
+      const top=students.filter(s=>s.grade===g).map(s=>{const m=subs.filter(x=>x.uid===s.id);return {s,r:m.reduce((a,x)=>a+right(x),0),t:m.reduce((a,x)=>a+total(x),0)}}).filter(x=>x.t).sort((a,b)=>b.r-a.r).slice(0,10);
+      if(top.length)body.insertAdjacentHTML('beforeend',`<h3>أوائل ${g}</h3>`+top.map((x,i)=>`<p>${i+1}. ${esc(x.s.name)}: ${x.r} من ${x.t}</p>`).join(''));
+    }
+    body.insertAdjacentHTML('beforeend','<h3>كل النتايج</h3>'+subs.map(x=>`<p>${esc(students.find(s=>s.id===x.uid)?.name||'محذوف')}، ${esc(exams.find(e=>e.id===x.examId)?.title||'')}: ${right(x)} من ${total(x)}، خروج: ${x.exits}</p>`).join(''));
+    button('⬇️ صدّر البيانات (Excel)',async()=>{
+      const cell=c=>`"${String(c).replace(/^([=+\-@])/,"'$1").replace(/"/g,'""')}"`;
+      const rows=[['الاسم','الصف','الرقم','ولي الأمر','أيام الحضور','دفع الشهر','الدرجات'],...students.map(s=>[s.name,s.grade,"'"+s.phone,"'"+s.parentPhone,days(s.id),paid(s.id)?'نعم':'لا',grades(s.id).join(' | ')])];
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\n')],{type:'text/csv'}));a.download=`alghayat-${today}.csv`;a.click();
+    },body);
+  }
   logout();
 }
 
 async function student(user){
   const me=(await getDoc(ref('students',user.uid))).data();
   if(!me){v.innerHTML='<p>الحساب ده مش مفعّل، كلّم المدرس.</p>';return logout()}
+  if(me.active===false){v.innerHTML='<p>حسابك موقوف، كلّم المدرس.</p>';return logout()}
   const [exams,subs]=await Promise.all([all('exams',where('grade','==',me.grade)),all('submissions',where('uid','==',user.uid))]);
   v.innerHTML=`<h2>أهلا ${esc(me.name)}</h2><p>الخروج من الامتحان مرتين بيسلّمه تلقائي.</p>`;
   add('<h3>باركود الحضور</h3>');
@@ -155,7 +213,7 @@ async function student(user){
   for(const e of exams){
     const sub=subs.find(x=>x.examId==e.id);
     if(sub)add(`<p><b>${esc(e.title)}</b>: ${await score(sub)}</p>`);
-    else button(`ابدأ: ${e.title} (${e.minutes} دقيقة)`,()=>start(e,user.uid,me));
+    else if(!e.closed)button(`ابدأ: ${e.title} (${e.minutes} دقيقة)`,()=>start(e,user.uid,me));
   }
   logout();
 }
@@ -196,6 +254,7 @@ async function parent(user){
   const [kids,exams,subs]=await Promise.all([all('students',where('parentUid','==',user.uid)),all('exams'),all('submissions',where('parentUid','==',user.uid))]);
   v.innerHTML=kids.map(k=>`<h2>${esc(k.name)}</h2>`).join('')||'<p>مفيش طالب مربوط بالحساب.</p>';
   const days=await all('attendance',where('parentUid','==',user.uid));
+  add(`<p>مصاريف الشهر: ${(await all('fees',where('parentUid','==',user.uid))).some(f=>f.month===new Date().toLocaleDateString('en-CA').slice(0,7))?'مدفوعة ✅':'لم تُسجّل'}</p>`);
   add('<h3>الحضور</h3>'+(days.sort((a,b)=>b.at.toMillis()-a.at.toMillis()).map(d=>`<p>${when(d.at)}</p>`).join('')||'<p>لسه مفيش حضور متسجل.</p>')+'<h3>الدرجات</h3>');
   for(const x of subs)add(`<p>${esc(exams.find(e=>e.id==x.examId)?.title||'امتحان')}: ${await score(x)}</p>`);
   logout();
